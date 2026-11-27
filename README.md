@@ -55,7 +55,8 @@ flowchart LR
 
 - OpenShift cluster and `cluster-admin` kubeconfig (`KUBECONFIG` or `~/.kube/config`)
 - `oc` and Ansible with `kubernetes.core`
-- StorageClass `gp3-csi` (used for CNPG, hub file storage, and RHACS Central/Scanner V4 DB PVCs; hub is RWO-friendly with `replicas: 1`)
+- StorageClass `gp3-csi` (used for CNPG and hub file storage; hub is RWO-friendly with `replicas: 1`)
+- StorageClass `ocs-external-storagecluster-cephfs` (used for RHACS Central/Scanner V4 DB PVCs)
 - Red Hat and Certified Operator catalogs (`redhat-operators`, `certified-operators`)
 
 Install collections:

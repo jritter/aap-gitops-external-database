@@ -17,9 +17,9 @@ spec:
     db:
       persistence:
         persistentVolumeClaim:
-          storageClassName: gp3-csi
+          storageClassName: ocs-external-storagecluster-cephfs
   scannerV4:
     db:
       persistence:
         persistentVolumeClaim:
-          storageClassName: gp3-csi
+          storageClassName: ocs-external-storagecluster-cephfs
