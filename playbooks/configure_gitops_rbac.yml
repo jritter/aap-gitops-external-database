@@ -1,8 +1,8 @@
 ---
-# Grant OpenShift GitOps permission to manage CNPG, AAP, and OpenShift Project resources.
+# Grant OpenShift GitOps permission to manage CNPG, AAP, RHACS, and OpenShift Project resources.
 #
 # The default openshift-gitops application-controller ServiceAccount cannot manage
-# postgresql.cnpg.io, aap.ansible.com, or project.openshift.io until this is applied.
+# postgresql.cnpg.io, aap.ansible.com, platform.stackrox.io, or project.openshift.io until this is applied.
 # Also appends OpenShift Project to Argo CD resourceExclusions (keeps operator defaults).
 #
 # Prerequisites:
@@ -12,7 +12,7 @@
 # Usage:
 #   ansible-playbook playbooks/configure_gitops_rbac.yml
 
-- name: Configure OpenShift GitOps RBAC for AAP and CloudNativePG
+- name: Configure OpenShift GitOps RBAC for AAP, CloudNativePG, and RHACS
   hosts: localhost
   gather_facts: false
 
@@ -31,7 +31,7 @@
         - "*"
 
   tasks:
-    - name: Ensure ClusterRole for GitOps to manage AAP, CNPG, and Project resources
+    - name: Ensure ClusterRole for GitOps to manage AAP, CNPG, RHACS, and Project resources
       kubernetes.core.k8s:
         state: present
         definition:
@@ -70,6 +70,12 @@
                 - eda.ansible.com
                 - lightspeed.ansible.com
                 - mcpserver.ansible.com
+              resources:
+                - "*"
+              verbs:
+                - "*"
+            - apiGroups:
+                - platform.stackrox.io
               resources:
                 - "*"
               verbs:
@@ -212,7 +218,7 @@
     - name: Show GitOps RBAC summary
       ansible.builtin.debug:
         msg:
-          - "ClusterRole {{ gitops_rbac_name }} grants secrets, postgresql.cnpg.io, AAP API groups, and projects."
+          - "ClusterRole {{ gitops_rbac_name }} grants secrets, postgresql.cnpg.io, AAP API groups, platform.stackrox.io, and projects."
           - "Bound to {{ gitops_application_controller_sa }} and {{ gitops_server_sa }} in {{ gitops_instance_namespace }}."
           - "Argo CD excludes project.openshift.io/Project from tracking."
-          - "Re-sync the aap-databases / aap-platform Applications if they previously failed."
+          - "Re-sync the aap-databases / aap-platform / rhacs-central Applications if they previously failed."

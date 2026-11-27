@@ -1,0 +1,25 @@
+---
+# RHACS Central instance (Central only; no SecuredCluster).
+# Exposed via OpenShift Route. Admin password is operator-generated:
+#   oc -n stackrox get secret central-htpasswd -o jsonpath='{.data.password}' | base64 -d
+#   oc -n stackrox get route central -o jsonpath='{.spec.host}'
+apiVersion: platform.stackrox.io/v1alpha1
+kind: Central
+metadata:
+  name: stackrox-central-services
+  labels:
+    app.kubernetes.io/part-of: aap-gitops-external-database
+spec:
+  central:
+    exposure:
+      route:
+        enabled: true
+    db:
+      persistence:
+        persistentVolumeClaim:
+          storageClassName: gp3-csi
+  scannerV4:
+    db:
+      persistence:
+        persistentVolumeClaim:
+          storageClassName: gp3-csi

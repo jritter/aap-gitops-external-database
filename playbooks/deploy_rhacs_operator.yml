@@ -1,0 +1,145 @@
+---
+# Deploy the Red Hat Advanced Cluster Security (RHACS) operator on an OpenShift cluster.
+#
+# Installs rhacs-operator from OperatorHub so you can create platform.stackrox.io
+# Central (and related) resources.
+#
+# Prerequisites:
+#   - kubeconfig for a cluster-admin user (KUBECONFIG or ~/.kube/config)
+#   - Red Hat Operator catalog available (redhat-operators)
+#   - kubernetes.core collection installed:
+#       ansible-galaxy collection install -r collections/requirements.yml -p collections
+#
+# Usage:
+#   ansible-playbook playbooks/deploy_rhacs_operator.yml
+#
+# Optional overrides:
+#   -e rhacs_channel=stable
+#   -e rhacs_install_plan_approval=Manual
+
+- name: Deploy RHACS operator
+  hosts: localhost
+  gather_facts: false
+
+  vars:
+    rhacs_operator_namespace: rhacs-operator
+    rhacs_operator_name: rhacs-operator
+    rhacs_subscription_name: rhacs-operator
+    rhacs_channel: stable
+    rhacs_catalog_source: redhat-operators
+    rhacs_catalog_source_namespace: openshift-marketplace
+    rhacs_install_plan_approval: Automatic
+    rhacs_enable_cluster_monitoring: true
+    rhacs_wait_retries: 60
+    rhacs_wait_delay: 10
+
+  tasks:
+    - name: Ensure RHACS operator namespace exists
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ rhacs_operator_namespace }}"
+            labels: "{{ {'openshift.io/cluster-monitoring': 'true'} if rhacs_enable_cluster_monitoring else {} }}"
+
+    - name: Ensure OperatorGroup for RHACS (AllNamespaces)
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: operators.coreos.com/v1
+          kind: OperatorGroup
+          metadata:
+            name: "{{ rhacs_operator_name }}"
+            namespace: "{{ rhacs_operator_namespace }}"
+          spec:
+            upgradeStrategy: Default
+
+    - name: Ensure Subscription for RHACS operator
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: operators.coreos.com/v1alpha1
+          kind: Subscription
+          metadata:
+            name: "{{ rhacs_subscription_name }}"
+            namespace: "{{ rhacs_operator_namespace }}"
+          spec:
+            channel: "{{ rhacs_channel }}"
+            installPlanApproval: "{{ rhacs_install_plan_approval }}"
+            name: "{{ rhacs_operator_name }}"
+            source: "{{ rhacs_catalog_source }}"
+            sourceNamespace: "{{ rhacs_catalog_source_namespace }}"
+
+    - name: Wait for Subscription to reach AtLatestKnown
+      kubernetes.core.k8s_info:
+        api_version: operators.coreos.com/v1alpha1
+        kind: Subscription
+        name: "{{ rhacs_subscription_name }}"
+        namespace: "{{ rhacs_operator_namespace }}"
+      register: rhacs_subscription
+      until:
+        - rhacs_subscription.resources | length > 0
+        - rhacs_subscription.resources[0].status.state | default('') == 'AtLatestKnown'
+      retries: "{{ rhacs_wait_retries }}"
+      delay: "{{ rhacs_wait_delay }}"
+
+    - name: Wait for RHACS CSV to succeed
+      kubernetes.core.k8s_info:
+        api_version: operators.coreos.com/v1alpha1
+        kind: ClusterServiceVersion
+        namespace: "{{ rhacs_operator_namespace }}"
+        label_selectors:
+          - "operators.coreos.com/{{ rhacs_operator_name }}.{{ rhacs_operator_namespace }}"
+      register: rhacs_csv
+      until:
+        - rhacs_csv.resources | length > 0
+        - rhacs_csv.resources | map(attribute='status.phase') | select('equalto', 'Succeeded') | list | length > 0
+      retries: "{{ rhacs_wait_retries }}"
+      delay: "{{ rhacs_wait_delay }}"
+
+    - name: Wait for RHACS operator controller deployment to be available
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ rhacs_operator_namespace }}"
+      register: rhacs_deployments
+      until:
+        - rhacs_deployments.resources | length > 0
+        - >-
+          rhacs_deployments.resources
+          | map(attribute='status.availableReplicas')
+          | map('default', 0)
+          | map('int')
+          | select('>=', 1)
+          | list
+          | length > 0
+      retries: "{{ rhacs_wait_retries }}"
+      delay: "{{ rhacs_wait_delay }}"
+
+    - name: Wait for Central CRD to be established
+      kubernetes.core.k8s_info:
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        name: centrals.platform.stackrox.io
+      register: rhacs_central_crd
+      until:
+        - rhacs_central_crd.resources | length > 0
+        - >-
+          rhacs_central_crd.resources[0].status.conditions
+          | selectattr('type', 'equalto', 'Established')
+          | map(attribute='status')
+          | select('equalto', 'True')
+          | list
+          | length > 0
+      retries: "{{ rhacs_wait_retries }}"
+      delay: "{{ rhacs_wait_delay }}"
+
+    - name: Show RHACS operator deployment summary
+      ansible.builtin.debug:
+        msg:
+          - "RHACS operator is installed in {{ rhacs_operator_namespace }}."
+          - "Subscription channel: {{ rhacs_channel }} ({{ rhacs_catalog_source }})."
+          - "CSV: {{ rhacs_csv.resources | map(attribute='metadata.name') | list | join(', ') }}."
+          - "You can now create platform.stackrox.io/v1alpha1 Central resources."

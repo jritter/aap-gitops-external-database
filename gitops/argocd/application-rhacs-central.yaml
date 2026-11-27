@@ -1,0 +1,36 @@
+---
+# OpenShift GitOps Application: RHACS Central (Central only).
+#
+# Bootstrap order:
+#   1. ansible-playbook playbooks/deploy_openshift_gitops.yml
+#   2. ansible-playbook playbooks/deploy_rhacs_operator.yml
+#   3. ansible-playbook playbooks/configure_gitops_rbac.yml
+#   4. oc apply -f gitops/argocd/application-rhacs-central.yaml
+#
+# After sync, get the UI URL and admin password:
+#   oc -n stackrox get route central -o jsonpath='{.spec.host}{"\n"}'
+#   oc -n stackrox get secret central-htpasswd -o jsonpath='{.data.password}' | base64 -d; echo
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rhacs-central
+  namespace: openshift-gitops
+  labels:
+    app.kubernetes.io/part-of: aap-gitops-external-database
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/jritter/aap-gitops-external-database.git
+    targetRevision: main
+    path: gitops/acs
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: stackrox
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
