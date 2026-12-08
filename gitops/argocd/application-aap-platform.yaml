@@ -31,8 +31,6 @@ kind: Application
 metadata:
   name: aap-platform
   namespace: openshift-gitops
-  labels:
-    app.kubernetes.io/part-of: aap-gitops-external-database
   annotations:
     argocd.argoproj.io/sync-wave: "10"
 spec:

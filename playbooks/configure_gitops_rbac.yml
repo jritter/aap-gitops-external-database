@@ -1,8 +1,8 @@
 ---
-# Grant OpenShift GitOps permission to manage CNPG, AAP, RHACS, and OpenShift Project resources.
+# Grant OpenShift GitOps permission to manage CNPG, AAP, RHACS, AMQ Streams, and OpenShift Project resources.
 #
 # The default openshift-gitops application-controller ServiceAccount cannot manage
-# postgresql.cnpg.io, aap.ansible.com, platform.stackrox.io, or project.openshift.io until this is applied.
+# postgresql.cnpg.io, aap.ansible.com, platform.stackrox.io, kafka.strimzi.io, or project.openshift.io until this is applied.
 # Also appends OpenShift Project to Argo CD resourceExclusions (keeps operator defaults).
 #
 # Prerequisites:
@@ -12,7 +12,7 @@
 # Usage:
 #   ansible-playbook playbooks/configure_gitops_rbac.yml
 
-- name: Configure OpenShift GitOps RBAC for AAP, CloudNativePG, and RHACS
+- name: Configure OpenShift GitOps RBAC for AAP, CloudNativePG, RHACS, and AMQ Streams
   hosts: localhost
   gather_facts: false
 
@@ -31,7 +31,7 @@
         - "*"
 
   tasks:
-    - name: Ensure ClusterRole for GitOps to manage AAP, CNPG, RHACS, and Project resources
+    - name: Ensure ClusterRole for GitOps to manage AAP, CNPG, RHACS, AMQ Streams, and Project resources
       kubernetes.core.k8s:
         state: present
         definition:
@@ -39,8 +39,6 @@
           kind: ClusterRole
           metadata:
             name: "{{ gitops_rbac_name }}"
-            labels:
-              app.kubernetes.io/part-of: aap-gitops-external-database
           rules:
             - apiGroups:
                 - ""
@@ -81,6 +79,12 @@
               verbs:
                 - "*"
             - apiGroups:
+                - kafka.strimzi.io
+              resources:
+                - "*"
+              verbs:
+                - "*"
+            - apiGroups:
                 - project.openshift.io
               resources:
                 - projects
@@ -95,8 +99,6 @@
           kind: ClusterRoleBinding
           metadata:
             name: "{{ gitops_rbac_name }}-application-controller"
-            labels:
-              app.kubernetes.io/part-of: aap-gitops-external-database
           roleRef:
             apiGroup: rbac.authorization.k8s.io
             kind: ClusterRole
@@ -114,8 +116,6 @@
           kind: ClusterRoleBinding
           metadata:
             name: "{{ gitops_rbac_name }}-server"
-            labels:
-              app.kubernetes.io/part-of: aap-gitops-external-database
           roleRef:
             apiGroup: rbac.authorization.k8s.io
             kind: ClusterRole
@@ -143,8 +143,6 @@
           metadata:
             name: "{{ gitops_rbac_name }}-jobs"
             namespace: aap-postgres
-            labels:
-              app.kubernetes.io/part-of: aap-gitops-external-database
           rules:
             - apiGroups:
                 - batch
@@ -171,8 +169,6 @@
           metadata:
             name: "{{ gitops_rbac_name }}-jobs"
             namespace: aap-postgres
-            labels:
-              app.kubernetes.io/part-of: aap-gitops-external-database
           roleRef:
             apiGroup: rbac.authorization.k8s.io
             kind: Role
@@ -218,7 +214,7 @@
     - name: Show GitOps RBAC summary
       ansible.builtin.debug:
         msg:
-          - "ClusterRole {{ gitops_rbac_name }} grants secrets, postgresql.cnpg.io, AAP API groups, platform.stackrox.io, and projects."
+          - "ClusterRole {{ gitops_rbac_name }} grants secrets, postgresql.cnpg.io, AAP API groups, platform.stackrox.io, kafka.strimzi.io, and projects."
           - "Bound to {{ gitops_application_controller_sa }} and {{ gitops_server_sa }} in {{ gitops_instance_namespace }}."
           - "Argo CD excludes project.openshift.io/Project from tracking."
-          - "Re-sync the aap-databases / aap-platform / rhacs-central Applications if they previously failed."
+          - "Re-sync the aap-databases / aap-platform / rhacs-central / kafka Applications if they previously failed."

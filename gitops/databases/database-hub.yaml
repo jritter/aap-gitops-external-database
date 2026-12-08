@@ -5,7 +5,6 @@ metadata:
   name: automation-hub
   labels:
     app.kubernetes.io/name: automation-hub
-    app.kubernetes.io/part-of: aap-gitops-external-database
     aap.ansible.com/component: hub
 spec:
   name: automation_hub

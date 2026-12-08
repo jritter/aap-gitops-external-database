@@ -16,7 +16,6 @@ metadata:
   namespace: aap-postgres
   labels:
     app.kubernetes.io/name: aap-postdelete-truncate-dbs
-    app.kubernetes.io/part-of: aap-gitops-external-database
   annotations:
     argocd.argoproj.io/hook: PostDelete
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
@@ -28,7 +27,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: aap-postdelete-truncate-dbs
-        app.kubernetes.io/part-of: aap-gitops-external-database
     spec:
       restartPolicy: Never
       containers:

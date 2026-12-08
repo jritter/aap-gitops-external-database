@@ -1,8 +1,8 @@
 # AAP GitOps with external CloudNativePG database
 
-Bootstrap an OpenShift cluster with OpenShift GitOps, CloudNativePG, the Ansible Automation Platform (AAP) operator, and optionally RHACS, then deploy AAP with **external PostgreSQL** (and optionally RHACS Central) managed by Argo CD Applications.
+Bootstrap an OpenShift cluster with OpenShift GitOps, CloudNativePG, the Ansible Automation Platform (AAP) operator, and optionally RHACS / AMQ Streams, then deploy AAP with **external PostgreSQL** (and optionally RHACS Central / Kafka) managed by Argo CD Applications.
 
-Operators are installed with Ansible playbooks. Instance CRs (Postgres + AAP + Central) are managed by GitOps.
+Operators are installed with Ansible playbooks. Instance CRs (Postgres + AAP + Central + Kafka) are managed by GitOps.
 
 ### Reusing an existing PostgreSQL database in a GitOps fashion
 
@@ -23,13 +23,15 @@ playbooks/                     # one-time / bootstrap (cluster-admin)
   deploy_cloudnative_pg.yml
   deploy_aap_operator.yml
   deploy_rhacs_operator.yml
-  configure_gitops_rbac.yml    # extra RBAC for CNPG, AAP, RHACS, Secrets, Jobs, Projects
+  deploy_amq_streams_operator.yml
+  configure_gitops_rbac.yml    # extra RBAC for CNPG, AAP, RHACS, AMQ Streams, Secrets, Jobs, Projects
 
 gitops/
   argocd/                      # Argo CD Application CRs (apply manually or via app-of-apps)
   databases/                   # App: aap-databases  → namespace aap-postgres
   aap/                         # App: aap-platform   → namespace aap
   acs/                         # App: rhacs-central  → namespace stackrox
+  kafka/                       # App: kafka          → namespace kafka
 ```
 
 | Application | Path | Namespace | Contents |
@@ -37,16 +39,18 @@ gitops/
 | `aap-databases` | `gitops/databases` | `aap-postgres` | CNPG `Cluster`, `Database` CRs, role password Secrets |
 | `aap-platform` | `gitops/aap` | `aap` | `AnsibleAutomationPlatform`, unmanaged DB Secrets, PostDelete cleanup Job |
 | `rhacs-central` | `gitops/acs` | `stackrox` | RHACS `Central` (Route exposure; Central only) |
+| `kafka` | `gitops/kafka` | `kafka` | AMQ Streams `Kafka` + `KafkaNodePool` (KRaft; Ceph RBD) |
 
 One CNPG Cluster (`aap-pg`) hosts separate databases for gateway, controller, hub (`hstore`), EDA, and metrics. AAP connects with `type: unmanaged` Secrets.
 
 ```mermaid
 flowchart LR
-  playbooks[Operator playbooks] --> ops[GitOps CNPG AAP RHACS operators]
+  playbooks[Operator playbooks] --> ops[GitOps CNPG AAP RHACS AMQStreams operators]
   rbac[configure_gitops_rbac] --> gitopsSA[GitOps controller RBAC]
   appDb[aap-databases] --> cnpg[CNPG Cluster and Databases]
   appAap[aap-platform] --> aapCr[AnsibleAutomationPlatform]
   appAcs[rhacs-central] --> centralCr[Central]
+  appKafka[kafka] --> kafkaCr[Kafka NodePools]
   cnpg --> secrets[Unmanaged postgres Secrets]
   secrets --> aapCr
 ```
@@ -57,6 +61,7 @@ flowchart LR
 - `oc` and Ansible with `kubernetes.core`
 - StorageClass `gp3-csi` (used for CNPG and hub file storage; hub is RWO-friendly with `replicas: 1`)
 - StorageClass `ocs-external-storagecluster-cephfs` (used for RHACS Central/Scanner V4 DB PVCs)
+- StorageClass `ocs-external-storagecluster-ceph-rbd` (used for Kafka broker/controller PVCs)
 - Red Hat and Certified Operator catalogs (`redhat-operators`, `certified-operators`)
 
 Install collections:
@@ -74,6 +79,7 @@ ansible-galaxy collection install -r collections/requirements.yml -p collections
    ansible-playbook playbooks/deploy_cloudnative_pg.yml
    ansible-playbook playbooks/deploy_aap_operator.yml
    ansible-playbook playbooks/deploy_rhacs_operator.yml
+   ansible-playbook playbooks/deploy_amq_streams_operator.yml
    ansible-playbook playbooks/configure_gitops_rbac.yml
    ```
 
@@ -93,7 +99,7 @@ ansible-galaxy collection install -r collections/requirements.yml -p collections
    oc apply -f gitops/argocd/
    ```
 
-5. Wait for `aap-databases` (Cluster healthy, Databases ready), then for `aap-platform`. `rhacs-central` is independent of AAP and can sync in parallel once the RHACS operator and GitOps RBAC are ready.
+5. Wait for `aap-databases` (Cluster healthy, Databases ready), then for `aap-platform`. `rhacs-central` and `kafka` are independent of AAP and can sync in parallel once their operators and GitOps RBAC are ready.
 
 Optional: grant metrics read-only user `SELECT` on the controller DB after it exists (see comments in `gitops/databases/secrets/examples/aap-pg-ms-awx-readonly-password.yaml`).
 
@@ -110,6 +116,20 @@ oc -n stackrox get secret central-htpasswd -o jsonpath='{.data.password}' | base
 ```
 
 This deploy is **Central only** (no `SecuredCluster` / init bundle). Securing clusters is out of scope for now.
+
+### Kafka access
+
+After `kafka` is healthy (`Kafka`/`KafkaNodePool` Ready):
+
+```bash
+# Status
+oc -n kafka get kafka,kafkanodepool,pods,pvc
+
+# In-cluster plain bootstrap
+echo demo-kafka-bootstrap.kafka.svc:9092
+```
+
+Broker and controller node pools use 10Gi PVCs on `ocs-external-storagecluster-ceph-rbd`. Listeners are internal only (plain `9092`, TLS `9093`); no external Route.
 
 ## Secrets
 
@@ -180,13 +200,13 @@ That skips cleanup. Prefer fixing RBAC / the Job and letting PostDelete succeed.
 
 ## GitOps RBAC
 
-Default OpenShift GitOps cannot manage CNPG/AAP/RHACS CRs, create Secrets/Jobs for these apps, or always handle OpenShift `Project` cleanly. Run:
+Default OpenShift GitOps cannot manage CNPG/AAP/RHACS/AMQ Streams CRs, create Secrets/Jobs for these apps, or always handle OpenShift `Project` cleanly. Run:
 
 ```bash
 ansible-playbook playbooks/configure_gitops_rbac.yml
 ```
 
-This grants the GitOps application-controller (and server) access to the needed API groups (including `platform.stackrox.io`), adds Job permissions in `aap-postgres`, and excludes `project.openshift.io/Project` from Argo tracking.
+This grants the GitOps application-controller (and server) access to the needed API groups (including `platform.stackrox.io` and `kafka.strimzi.io`), adds Job permissions in `aap-postgres`, and excludes `project.openshift.io/Project` from Argo tracking.
 
 ## Hub storage note
 
@@ -207,10 +227,14 @@ oc -n aap get ansibleautomationplatform
 # RHACS Central
 oc -n stackrox get central,route,pods
 
+# Kafka
+oc -n kafka get kafka,kafkanodepool,pods,pvc
+
 # Preview kustomize output
 kubectl kustomize gitops/databases
 kubectl kustomize gitops/aap
 kubectl kustomize gitops/acs
+kubectl kustomize gitops/kafka
 ```
 
 ## Support note

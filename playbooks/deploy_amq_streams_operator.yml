@@ -1,0 +1,145 @@
+---
+# Deploy the Red Hat AMQ Streams (Streams for Apache Kafka) operator on OpenShift.
+#
+# Installs amq-streams from OperatorHub so you can create kafka.strimzi.io
+# Kafka / KafkaNodePool (and related) resources.
+#
+# Prerequisites:
+#   - kubeconfig for a cluster-admin user (KUBECONFIG or ~/.kube/config)
+#   - Red Hat Operator catalog available (redhat-operators)
+#   - kubernetes.core collection installed:
+#       ansible-galaxy collection install -r collections/requirements.yml -p collections
+#
+# Usage:
+#   ansible-playbook playbooks/deploy_amq_streams_operator.yml
+#
+# Optional overrides:
+#   -e amq_streams_channel=stable
+#   -e amq_streams_install_plan_approval=Manual
+
+- name: Deploy AMQ Streams operator
+  hosts: localhost
+  gather_facts: false
+
+  vars:
+    amq_streams_operator_namespace: amq-streams
+    amq_streams_operator_name: amq-streams
+    amq_streams_subscription_name: amq-streams
+    amq_streams_channel: stable
+    amq_streams_catalog_source: redhat-operators
+    amq_streams_catalog_source_namespace: openshift-marketplace
+    amq_streams_install_plan_approval: Automatic
+    amq_streams_enable_cluster_monitoring: true
+    amq_streams_wait_retries: 60
+    amq_streams_wait_delay: 10
+
+  tasks:
+    - name: Ensure AMQ Streams operator namespace exists
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ amq_streams_operator_namespace }}"
+            labels: "{{ {'openshift.io/cluster-monitoring': 'true'} if amq_streams_enable_cluster_monitoring else {} }}"
+
+    - name: Ensure OperatorGroup for AMQ Streams (AllNamespaces)
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: operators.coreos.com/v1
+          kind: OperatorGroup
+          metadata:
+            name: "{{ amq_streams_operator_name }}"
+            namespace: "{{ amq_streams_operator_namespace }}"
+          spec:
+            upgradeStrategy: Default
+
+    - name: Ensure Subscription for AMQ Streams operator
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: operators.coreos.com/v1alpha1
+          kind: Subscription
+          metadata:
+            name: "{{ amq_streams_subscription_name }}"
+            namespace: "{{ amq_streams_operator_namespace }}"
+          spec:
+            channel: "{{ amq_streams_channel }}"
+            installPlanApproval: "{{ amq_streams_install_plan_approval }}"
+            name: "{{ amq_streams_operator_name }}"
+            source: "{{ amq_streams_catalog_source }}"
+            sourceNamespace: "{{ amq_streams_catalog_source_namespace }}"
+
+    - name: Wait for Subscription to reach AtLatestKnown
+      kubernetes.core.k8s_info:
+        api_version: operators.coreos.com/v1alpha1
+        kind: Subscription
+        name: "{{ amq_streams_subscription_name }}"
+        namespace: "{{ amq_streams_operator_namespace }}"
+      register: amq_streams_subscription
+      until:
+        - amq_streams_subscription.resources | length > 0
+        - amq_streams_subscription.resources[0].status.state | default('') == 'AtLatestKnown'
+      retries: "{{ amq_streams_wait_retries }}"
+      delay: "{{ amq_streams_wait_delay }}"
+
+    - name: Wait for AMQ Streams CSV to succeed
+      kubernetes.core.k8s_info:
+        api_version: operators.coreos.com/v1alpha1
+        kind: ClusterServiceVersion
+        namespace: "{{ amq_streams_operator_namespace }}"
+        label_selectors:
+          - "operators.coreos.com/{{ amq_streams_operator_name }}.{{ amq_streams_operator_namespace }}"
+      register: amq_streams_csv
+      until:
+        - amq_streams_csv.resources | length > 0
+        - amq_streams_csv.resources | map(attribute='status.phase') | select('equalto', 'Succeeded') | list | length > 0
+      retries: "{{ amq_streams_wait_retries }}"
+      delay: "{{ amq_streams_wait_delay }}"
+
+    - name: Wait for AMQ Streams operator controller deployment to be available
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ amq_streams_operator_namespace }}"
+      register: amq_streams_deployments
+      until:
+        - amq_streams_deployments.resources | length > 0
+        - >-
+          amq_streams_deployments.resources
+          | map(attribute='status.availableReplicas')
+          | map('default', 0)
+          | map('int')
+          | select('>=', 1)
+          | list
+          | length > 0
+      retries: "{{ amq_streams_wait_retries }}"
+      delay: "{{ amq_streams_wait_delay }}"
+
+    - name: Wait for Kafka CRD to be established
+      kubernetes.core.k8s_info:
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        name: kafkas.kafka.strimzi.io
+      register: amq_streams_kafka_crd
+      until:
+        - amq_streams_kafka_crd.resources | length > 0
+        - >-
+          amq_streams_kafka_crd.resources[0].status.conditions
+          | selectattr('type', 'equalto', 'Established')
+          | map(attribute='status')
+          | select('equalto', 'True')
+          | list
+          | length > 0
+      retries: "{{ amq_streams_wait_retries }}"
+      delay: "{{ amq_streams_wait_delay }}"
+
+    - name: Show AMQ Streams operator deployment summary
+      ansible.builtin.debug:
+        msg:
+          - "AMQ Streams operator is installed in {{ amq_streams_operator_namespace }}."
+          - "Subscription channel: {{ amq_streams_channel }} ({{ amq_streams_catalog_source }})."
+          - "CSV: {{ amq_streams_csv.resources | map(attribute='metadata.name') | list | join(', ') }}."
+          - "You can now create kafka.strimzi.io/v1beta2 Kafka and KafkaNodePool resources."

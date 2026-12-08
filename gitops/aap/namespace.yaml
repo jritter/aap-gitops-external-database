@@ -5,4 +5,3 @@ metadata:
   name: aap-demo
   labels:
     app.kubernetes.io/name: aap
-    app.kubernetes.io/part-of: aap-gitops-external-database

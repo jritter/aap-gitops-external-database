@@ -1,0 +1,33 @@
+---
+# OpenShift GitOps Application: simple AMQ Streams Kafka cluster (KRaft).
+#
+# Bootstrap order:
+#   1. ansible-playbook playbooks/deploy_openshift_gitops.yml
+#   2. ansible-playbook playbooks/deploy_amq_streams_operator.yml
+#   3. ansible-playbook playbooks/configure_gitops_rbac.yml
+#   4. oc apply -f gitops/argocd/application-kafka.yaml
+#
+# In-cluster bootstrap (plain):
+#   demo-kafka-bootstrap.kafka.svc:9092
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kafka
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/jritter/aap-gitops-external-database.git
+    targetRevision: main
+    path: gitops/kafka
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kafka
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

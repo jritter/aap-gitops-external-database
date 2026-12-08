@@ -5,7 +5,6 @@ metadata:
   name: automation-controller
   labels:
     app.kubernetes.io/name: automation-controller
-    app.kubernetes.io/part-of: aap-gitops-external-database
     aap.ansible.com/component: controller
 spec:
   name: automation_controller

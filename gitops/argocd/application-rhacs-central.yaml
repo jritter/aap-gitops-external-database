@@ -15,8 +15,6 @@ kind: Application
 metadata:
   name: rhacs-central
   namespace: openshift-gitops
-  labels:
-    app.kubernetes.io/part-of: aap-gitops-external-database
   annotations:
     argocd.argoproj.io/sync-wave: "5"
 spec:

@@ -1,0 +1,10 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  # Namespace is created by the Application (CreateNamespace=true). Keeping a
+  # Namespace manifest on OpenShift causes Argo CD to fight project.openshift.io/Project.
+  - kafka.yaml
+  - kafka-nodepool-broker.yaml
+  - kafka-nodepool-controller.yaml
+  - kafka-topic-eda-demo.yaml
